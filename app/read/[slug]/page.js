@@ -1384,7 +1384,7 @@ export default function ReaderPage() {
                       onClick={() => setActiveParagraph(p)}
                       className="relative group p-2 my-6 text-center cursor-pointer"
                     >
-                      <img src={src} alt={alt} className="max-h-96 rounded-2xl mx-auto shadow-md border border-slate-200 dark:border-slate-800 object-cover" />
+                      <img src={src} alt={alt} className="max-h-[460px] w-auto max-w-full rounded-2xl mx-auto shadow-lg border border-slate-200 dark:border-slate-800 object-contain bg-slate-950/5" />
                       {alt && alt.toLowerCase() !== 'illustration' && (
                         <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 italic mt-2">{alt}</p>
                       )}

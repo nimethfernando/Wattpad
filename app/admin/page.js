@@ -68,6 +68,7 @@ import {
 } from 'lucide-react';
 import { processImageFile, removeSolidBackground } from '@/lib/imageUtils';
 import BrandLogo from '@/components/BrandLogo';
+import AiBookStudio from '@/components/AiBookStudio';
 
 export default function AdminPanel() {
   const { 
@@ -2526,6 +2527,7 @@ export default function AdminPanel() {
             >
               <option value="stories">📚 Stories &amp; Originals ({stories.length})</option>
               <option value="publish">✨ + Publish Story</option>
+              <option value="ai_books">🤖 AI Book Studio (20–30p Books + Art)</option>
               <option value="cms-branding">🎨 Logo &amp; Brand Identity</option>
               <option value="blogs">📝 Blog &amp; Editorial Articles ({blogPosts?.length || 0})</option>
               <option value="cms-pwa">🌐 Website CMS, PWA &amp; Social</option>
@@ -2566,6 +2568,20 @@ export default function AdminPanel() {
           >
             <Sparkles className="w-3.5 h-3.5 text-amber-300" />
             + Publish Story
+          </button>
+
+          {/* DEDICATED AI BOOK STUDIO TAB (20-30 PAGE BOOKS + ARTWORK + PRE-PUBLISH EDITOR) */}
+          <button 
+            data-admin-tab="ai_books"
+            onClick={() => setActiveTab('ai_books')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'ai_books' 
+                ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-md ring-2 ring-purple-400' 
+                : 'bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+            🤖 AI Book Studio
           </button>
 
           {/* DEDICATED LOGO & BRAND IDENTITY TAB */}
@@ -2724,6 +2740,24 @@ export default function AdminPanel() {
             DB &amp; Email Dispatcher
           </button>
         </div>
+
+        {/* TAB: AI BOOK STUDIO (AUTONOMOUS 20-30 PAGE BOOK WRITER + ARTWORK + PRE-PUBLISH EDITOR) */}
+        {activeTab === 'ai_books' && (
+          <AiBookStudio
+            genres={genres}
+            addAuditLog={addAuditLog}
+            onBookPublished={async (liveStory) => {
+              if (publishStory && liveStory) {
+                await publishStory(liveStory);
+              }
+            }}
+            onKillSwitchChange={(enabled) => {
+              if (updateFeatureFlags) {
+                updateFeatureFlags({ aiBookStudioEnabled: enabled });
+              }
+            }}
+          />
+        )}
 
         {/* TAB 1: STORIES & ORIGINALS MANAGEMENT */}
         {activeTab === 'stories' && (
@@ -4275,6 +4309,35 @@ export default function AdminPanel() {
                   checked={featureFlags?.enablePaidFeatures || false}
                   onChange={togglePaidFeatures}
                   className="w-5 h-5 accent-amber-500 cursor-pointer"
+                />
+              </div>
+
+              {/* AI Book Studio Master Kill Switch */}
+              <div className="flex items-center justify-between p-4 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-indigo-500/25">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-indigo-500" />
+                    <h4 className="font-bold text-sm">AI Book Studio Master Switch (AI_FEATURES)</h4>
+                  </div>
+                  <p className="text-slate-400 text-[11px] mt-0.5">
+                    Master Kill Switch controlling AI 20–30 page book writing and AI cover/scene artwork generation. Strictly creative content — never touches wallets or payments.
+                  </p>
+                </div>
+                <input 
+                  type="checkbox" 
+                  checked={featureFlags?.aiBookStudioEnabled !== false}
+                  onChange={async (e) => {
+                    const nextVal = e.target.checked;
+                    if (updateFeatureFlags) updateFeatureFlags({ aiBookStudioEnabled: nextVal });
+                    try {
+                      await fetch('/api/ai-books/config', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ config: { aiEnabled: nextVal } })
+                      });
+                    } catch {}
+                  }}
+                  className="w-5 h-5 accent-indigo-600 cursor-pointer"
                 />
               </div>
 
