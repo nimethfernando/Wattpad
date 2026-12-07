@@ -1,0 +1,83 @@
+# ==============================================================================
+# Avora Library — Hostinger Shared Hosting Apache Configuration
+# Static Next.js Frontend + PHP Form Endpoints + Let's Encrypt SSL Safe
+# ==============================================================================
+
+DirectoryIndex index.html
+Options -Indexes +FollowSymLinks
+ErrorDocument 404 /404.html
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # 1. Never interfere with Hostinger AutoSSL / Let's Encrypt validation
+  RewriteCond %{REQUEST_URI} ^/\.well-known/ [NC]
+  RewriteRule ^ - [L]
+
+  RewriteCond %{REQUEST_URI} ^/cgi-bin/ [NC]
+  RewriteRule ^ - [L]
+
+  # 2. Force HTTPS (skip localhost / preview if already TLS terminated)
+  RewriteCond %{HTTPS} !=on
+  RewriteCond %{HTTP:X-Forwarded-Proto} !https [NC]
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+  # 3. Canonical domain redirect (apex or legacy Vercel hostnames -> www.avoralibrary.com)
+  RewriteCond %{HTTP_HOST} ^avoralibrary\.com$ [NC,OR]
+  RewriteCond %{HTTP_HOST} ^wattpad-sigma\.vercel\.app$ [NC,OR]
+  RewriteCond %{HTTP_HOST} ^avoralibrary\.vercel\.app$ [NC]
+  RewriteRule ^(.*)$ https://www.avoralibrary.com/$1 [R=301,L]
+
+  # 4. Serve existing static files, directories, PHP endpoints, PDFs & assets directly
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+
+  # 5. Add clean .html fallback for direct links missing trailing slash (if file exists)
+  RewriteCond %{REQUEST_FILENAME}.html -f
+  RewriteRule ^(.+?)/?$ $1.html [L]
+
+  # 6. Dynamic route SPA fallback shells for client-created / custom slugs
+  # Keeps the clean browser URL (/story/<slug>/) while serving the static React shell
+  RewriteRule ^story/([^/]+)/?$ /story/_/index.html [L]
+  RewriteRule ^read/([^/]+)/?$ /read/_/index.html [L]
+  RewriteRule ^blog/([^/]+)/?$ /blog/_/index.html [L]
+  RewriteRule ^profile/([^/]+)/?$ /profile/_/index.html [L]
+</IfModule>
+
+# ==============================================================================
+# Security Headers
+# ==============================================================================
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set X-XSS-Protection "1; mode=block"
+
+  # Never cache HTML or Service Worker so CI/CD updates apply immediately
+  <FilesMatch "\.(html|htm)$">
+    Header set Cache-Control "no-cache, no-store, must-revalidate"
+    Header set Pragma "no-cache"
+    Header set Expires "0"
+  </FilesMatch>
+
+  <Files "sw.js">
+    Header set Cache-Control "no-cache, no-store, must-revalidate"
+  </Files>
+
+  # Immutable caching for hashed Next.js assets & media
+  <FilesMatch "\.(js|css|woff2?|ttf|eot)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+
+  <FilesMatch "\.(png|jpe?g|gif|webp|svg|ico|pdf)$">
+    Header set Cache-Control "public, max-age=2592000"
+  </FilesMatch>
+</IfModule>
+
+# ==============================================================================
+# Gzip Compression
+# ==============================================================================
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/plain text/html text/xml text/css text/javascript application/javascript application/x-javascript application/json application/xml image/svg+xml
+</IfModule>

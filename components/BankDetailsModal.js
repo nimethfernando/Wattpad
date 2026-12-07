@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import { useApp } from '@/context/AppContext';
+import { IS_STATIC_EXPORT } from '@/lib/staticMode';
 import { 
   Building2, 
   X, 
@@ -119,20 +120,22 @@ export default function BankDetailsModal() {
     setLoading(true);
 
     try {
-      // Call server validation endpoint
-      await fetch('/api/user/bank-details', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          accountHolderName,
-          bankName,
-          country,
-          currency,
-          accountType,
-          routingNumber,
-          accountNumber
-        })
-      });
+      // Call server validation endpoint when dynamic API runtime is available
+      if (!IS_STATIC_EXPORT) {
+        await fetch('/api/user/bank-details', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            accountHolderName,
+            bankName,
+            country,
+            currency,
+            accountType,
+            routingNumber,
+            accountNumber
+          })
+        });
+      }
 
       // Update state in context
       updateBankDetails({

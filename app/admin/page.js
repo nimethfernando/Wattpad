@@ -69,6 +69,7 @@ import {
 import { processImageFile, removeSolidBackground } from '@/lib/imageUtils';
 import BrandLogo from '@/components/BrandLogo';
 import AiBookStudio from '@/components/AiBookStudio';
+import { IS_STATIC_EXPORT } from '@/lib/staticMode';
 
 export default function AdminPanel() {
   const { 
@@ -326,14 +327,16 @@ export default function AdminPanel() {
 
   const handleSaveCms = async () => {
     updateCmsConfig(cmsForm);
-    try {
-      await fetch('/api/cms', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cmsConfig: cmsForm })
-      });
-    } catch (e) {
-      console.warn("Error persisting CMS config to backend API:", e);
+    if (!IS_STATIC_EXPORT) {
+      try {
+        await fetch('/api/cms', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cmsConfig: cmsForm })
+        });
+      } catch (e) {
+        console.warn("Error persisting CMS config to backend API:", e);
+      }
     }
     setCmsSaveNotice(true);
     setTimeout(() => {
@@ -345,13 +348,15 @@ export default function AdminPanel() {
     if (confirm("Are you sure you want to reset all CMS content to platform factory defaults?")) {
       resetCmsConfig();
       setCmsForm(initialCmsConfig);
-      try {
-        await fetch('/api/cms', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ cmsConfig: initialCmsConfig })
-        });
-      } catch (e) {}
+      if (!IS_STATIC_EXPORT) {
+        try {
+          await fetch('/api/cms', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cmsConfig: initialCmsConfig })
+          });
+        } catch (e) {}
+      }
       setCmsSaveNotice(true);
       setTimeout(() => {
         setCmsSaveNotice(false);
@@ -2024,6 +2029,7 @@ export default function AdminPanel() {
   const [razorpayGatewayStatus, setRazorpayGatewayStatus] = useState(null);
 
   const fetchRazorpayGatewayStatus = async () => {
+    if (IS_STATIC_EXPORT) return;
     try {
       const res = await fetch('/api/razorpay/status');
       const data = await res.json();
@@ -2053,6 +2059,7 @@ export default function AdminPanel() {
   const [loadingEmailLogs, setLoadingEmailLogs] = useState(false);
 
   const fetchEmailLogsAndStatus = async () => {
+    if (IS_STATIC_EXPORT) return;
     setLoadingEmailLogs(true);
     try {
       const res = await fetch('/api/email/test');
@@ -4329,13 +4336,15 @@ export default function AdminPanel() {
                   onChange={async (e) => {
                     const nextVal = e.target.checked;
                     if (updateFeatureFlags) updateFeatureFlags({ aiBookStudioEnabled: nextVal });
-                    try {
-                      await fetch('/api/ai-books/config', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ config: { aiEnabled: nextVal } })
-                      });
-                    } catch {}
+                    if (!IS_STATIC_EXPORT) {
+                      try {
+                        await fetch('/api/ai-books/config', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ config: { aiEnabled: nextVal } })
+                        });
+                      } catch {}
+                    }
                   }}
                   className="w-5 h-5 accent-indigo-600 cursor-pointer"
                 />

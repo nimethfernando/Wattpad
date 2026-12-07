@@ -1,6 +1,8 @@
 'use client';
 import { createContext, useContext, useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useSession, signIn, signOut } from 'next-auth/react';
+import { IS_STATIC_EXPORT } from '@/lib/staticMode';
+import { getMergedInitialStories, getMergedInitialCmsConfig } from '@/lib/staticData';
 import { 
   initialGenres, 
   initialStories, 
@@ -31,6 +33,19 @@ import {
 } from '@/lib/rankingEngine';
 
 const AppContext = createContext();
+
+/**
+ * Safely bridges NextAuth useSession() only when dynamic Node/API auth endpoints are available.
+ * In static Hostinger export mode (IS_STATIC_EXPORT), this bridge is unmounted so zero
+ * /api/auth/session 404 fetches occur.
+ */
+function NextAuthSessionBridge({ onSessionChange }) {
+  const { data, status } = useSession();
+  useEffect(() => {
+    onSessionChange({ data: data || null, status: status || 'unauthenticated' });
+  }, [data, status, onSessionChange]);
+  return null;
+}
 
 export const ADMIN_EMAILS = ['gbncircle@gmail.com', 'groupditya@gmail.com'];
 
@@ -68,7 +83,7 @@ export function AppProvider({ children }) {
   const [isHydrated, setIsHydrated] = useState(false);
 
   // Stories & Content State (Dynamically calculated based on live reads)
-  const [stories, setStories] = useState(() => computeStoryRankings(initialStories));
+  const [stories, setStories] = useState(() => computeStoryRankings(getMergedInitialStories()));
   const [genres, setGenres] = useState(initialGenres);
   const [testimonials, setTestimonials] = useState(initialTestimonials);
   const [contests, setContestsState] = useState(() => {
@@ -494,20 +509,24 @@ export function AppProvider({ children }) {
     });
 
     // Asynchronously persist to backend database
-    fetch('/api/user/age-verification', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        birthdate,
-        experienceMode: enforcedMode,
-        userEmail: targetUser.email || '',
-        username: targetUser.username || ''
-      })
-    }).catch(() => {});
+    if (!IS_STATIC_EXPORT) {
+      fetch('/api/user/age-verification', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          birthdate,
+          experienceMode: enforcedMode,
+          userEmail: targetUser.email || '',
+          username: targetUser.username || ''
+        })
+      }).catch(() => {});
+    }
   }, []);
 
-  // NextAuth Session Sync (Automatically populates user from Google OAuth)
-  const { data: session, status: sessionStatus } = useSession();
+  // NextAuth Session Sync (Populated safely via NextAuthSessionBridge when non-static)
+  const [sessionState, setSessionState] = useState({ data: null, status: 'unauthenticated' });
+  const session = sessionState.data;
+  const sessionStatus = sessionState.status;
 
   // Automatically sync NextAuth Google/Facebook session to AppContext user
   useEffect(() => {
@@ -709,36 +728,37 @@ export function AppProvider({ children }) {
 
   // CMS Content Management (Branding, Logo, PWA, QR Code, Footer Socials, Pages)
   const [cmsConfig, setCmsConfig] = useState(() => {
+    const baseCms = getMergedInitialCmsConfig();
     if (typeof window !== 'undefined') {
       try {
         const saved = localStorage.getItem('avora_cms_config');
         if (saved) {
           const parsed = JSON.parse(saved);
           return {
-            ...initialCmsConfig,
+            ...baseCms,
             ...parsed,
-            branding: sanitizeBrandingConfig(initialCmsConfig.branding, parsed.branding),
+            branding: sanitizeBrandingConfig(baseCms.branding, parsed.branding),
             pwaSection: {
-              ...initialCmsConfig.pwaSection,
+              ...baseCms.pwaSection,
               ...(parsed.pwaSection || {})
             },
             socialLinks: {
-              ...initialCmsConfig.socialLinks,
+              ...baseCms.socialLinks,
               ...(parsed.socialLinks || {})
             },
             footerConfig: {
-              ...initialCmsConfig.footerConfig,
+              ...baseCms.footerConfig,
               ...(parsed.footerConfig || {})
             },
             pagesContent: {
-              ...initialCmsConfig.pagesContent,
+              ...baseCms.pagesContent,
               ...(parsed.pagesContent || {})
             }
           };
         }
       } catch (e) {}
     }
-    return initialCmsConfig;
+    return baseCms;
   });
 
   // Theme Syncing to HTML class (respects both explicit theme state and system prefers-color-scheme)
@@ -855,7 +875,7 @@ export function AppProvider({ children }) {
           } else if (parsedUser.role !== 'admin' && !isUserAdmin(parsedUser)) {
             parsedUser.isAgeVerified = false;
             const checkEmail = (parsedUser.email || parsedUser.username || '').toLowerCase().trim();
-            if (checkEmail) {
+            if (checkEmail && !IS_STATIC_EXPORT) {
               fetch(`/api/user/age-verification?user=${encodeURIComponent(checkEmail)}`)
                 .then(res => res.json())
                 .then(apiData => {
@@ -897,7 +917,7 @@ export function AppProvider({ children }) {
       loadUserDataForUser(initialKey);
 
       // Hydrate from backend API if logged-in user
-      if (initialKey !== 'guest') {
+      if (initialKey !== 'guest' && !IS_STATIC_EXPORT) {
         fetch(`/api/user/library?user=${encodeURIComponent(initialKey)}`)
           .then(res => res.json())
           .then(resData => {
@@ -1090,87 +1110,89 @@ export function AppProvider({ children }) {
       }
 
       // Hydrate stories from backend API (MariaDB + persistent db-store)
-      fetch('/api/stories')
-        .then(res => res.json())
-        .then(data => {
-          if (data?.success) {
-            if (Array.isArray(data.deletedStories)) {
-              data.deletedStories.forEach(d => deletedSet.add(String(d)));
+      if (!IS_STATIC_EXPORT) {
+        fetch('/api/stories')
+          .then(res => res.json())
+          .then(data => {
+            if (data?.success) {
+              if (Array.isArray(data.deletedStories)) {
+                data.deletedStories.forEach(d => deletedSet.add(String(d)));
+                try {
+                  localStorage.setItem('avora_deleted_stories', JSON.stringify(Array.from(deletedSet)));
+                } catch (e) {}
+              }
+              localCustomStories = localCustomStories.filter(s => !isDeletedStory(s, deletedSet));
               try {
-                localStorage.setItem('avora_deleted_stories', JSON.stringify(Array.from(deletedSet)));
+                localStorage.setItem('avora_custom_stories', JSON.stringify(localCustomStories));
               } catch (e) {}
+
+              if (Array.isArray(data.stories)) {
+                setStories(prev => {
+                  const storyMap = new Map();
+                  // Seed and existing state stories (excluding deleted)
+                  prev.filter(s => !isDeletedStory(s, deletedSet)).forEach(s => storyMap.set(String(s.slug || s.id), s));
+                  // Overlay API stories (excluding deleted)
+                  data.stories.filter(s => !isDeletedStory(s, deletedSet)).forEach(s => storyMap.set(String(s.slug || s.id), { ...storyMap.get(String(s.slug || s.id)), ...s }));
+                  // Re-affirm local custom stories (excluding deleted)
+                  localCustomStories.forEach(s => storyMap.set(String(s.slug || s.id), { ...storyMap.get(String(s.slug || s.id)), ...s }));
+                  return computeStoryRankings(Array.from(storyMap.values()));
+                });
+              }
             }
-            localCustomStories = localCustomStories.filter(s => !isDeletedStory(s, deletedSet));
-            try {
-              localStorage.setItem('avora_custom_stories', JSON.stringify(localCustomStories));
-            } catch (e) {}
+          })
+          .catch(err => {
+            console.warn("Could not fetch stories from API on initial mount:", err);
+          });
 
-            if (Array.isArray(data.stories)) {
-              setStories(prev => {
-                const storyMap = new Map();
-                // Seed and existing state stories (excluding deleted)
-                prev.filter(s => !isDeletedStory(s, deletedSet)).forEach(s => storyMap.set(String(s.slug || s.id), s));
-                // Overlay API stories (excluding deleted)
-                data.stories.filter(s => !isDeletedStory(s, deletedSet)).forEach(s => storyMap.set(String(s.slug || s.id), { ...storyMap.get(String(s.slug || s.id)), ...s }));
-                // Re-affirm local custom stories (excluding deleted)
-                localCustomStories.forEach(s => storyMap.set(String(s.slug || s.id), { ...storyMap.get(String(s.slug || s.id)), ...s }));
-                return computeStoryRankings(Array.from(storyMap.values()));
-              });
-            }
-          }
-        })
-        .catch(err => {
-          console.warn("Could not fetch stories from API on initial mount:", err);
-        });
+        // Hydrate CMS Configuration from backend API (persists across all browsers/devices)
+        fetch('/api/cms', { cache: 'no-store' })
+          .then(res => res.json())
+          .then(data => {
+            if (data?.success) {
+              const serverCms = data.cmsConfig;
 
-      // Hydrate CMS Configuration from backend API (persists across all browsers/devices)
-      fetch('/api/cms', { cache: 'no-store' })
-        .then(res => res.json())
-        .then(data => {
-          if (data?.success) {
-            const serverCms = data.cmsConfig;
-
-            let localRaw = null;
-            try {
-              const raw = localStorage.getItem('avora_cms_config');
-              if (raw) localRaw = JSON.parse(raw);
-            } catch (e) {}
-
-            const localLogo = localRaw?.branding?.logoUrl;
-            const isLocalCustom = localLogo && typeof localLogo === 'string' && localLogo !== '/icon-192.png' && localLogo !== '/favicon.ico' && localLogo !== '/favicon.svg' && !localLogo.includes('[object Object]');
-
-            const serverLogo = serverCms?.branding?.logoUrl;
-            const isServerCustom = serverLogo && typeof serverLogo === 'string' && serverLogo !== '/icon-192.png' && serverLogo !== '/favicon.ico' && serverLogo !== '/favicon.svg' && !serverLogo.includes('[object Object]');
-
-            if (serverCms && (isServerCustom || !isLocalCustom)) {
-              // Server has the custom or authoritative CMS config: apply to state and localStorage
-              const merged = {
-                ...initialCmsConfig,
-                ...serverCms,
-                branding: sanitizeBrandingConfig(initialCmsConfig.branding, serverCms.branding),
-                pwaSection: { ...initialCmsConfig.pwaSection, ...(serverCms.pwaSection || {}) },
-                socialLinks: { ...initialCmsConfig.socialLinks, ...(serverCms.socialLinks || {}) },
-                footerConfig: { ...initialCmsConfig.footerConfig, ...(serverCms.footerConfig || {}) },
-                pagesContent: { ...initialCmsConfig.pagesContent, ...(serverCms.pagesContent || {}) }
-              };
-              setCmsConfig(merged);
+              let localRaw = null;
               try {
-                localStorage.setItem('avora_cms_config', JSON.stringify(merged));
+                const raw = localStorage.getItem('avora_cms_config');
+                if (raw) localRaw = JSON.parse(raw);
               } catch (e) {}
-            } else if (isLocalCustom && (!serverCms || !isServerCustom)) {
-              // Client (e.g. Chrome) has a custom logo that was saved locally prior to server persistence!
-              // Automatically sync it to the server database so Edge and all devices get it immediately!
-              fetch('/api/cms', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ cmsConfig: localRaw })
-              }).catch(() => {});
+
+              const localLogo = localRaw?.branding?.logoUrl;
+              const isLocalCustom = localLogo && typeof localLogo === 'string' && localLogo !== '/icon-192.png' && localLogo !== '/favicon.ico' && localLogo !== '/favicon.svg' && !localLogo.includes('[object Object]');
+
+              const serverLogo = serverCms?.branding?.logoUrl;
+              const isServerCustom = serverLogo && typeof serverLogo === 'string' && serverLogo !== '/icon-192.png' && serverLogo !== '/favicon.ico' && serverLogo !== '/favicon.svg' && !serverLogo.includes('[object Object]');
+
+              if (serverCms && (isServerCustom || !isLocalCustom)) {
+                // Server has the custom or authoritative CMS config: apply to state and localStorage
+                const merged = {
+                  ...initialCmsConfig,
+                  ...serverCms,
+                  branding: sanitizeBrandingConfig(initialCmsConfig.branding, serverCms.branding),
+                  pwaSection: { ...initialCmsConfig.pwaSection, ...(serverCms.pwaSection || {}) },
+                  socialLinks: { ...initialCmsConfig.socialLinks, ...(serverCms.socialLinks || {}) },
+                  footerConfig: { ...initialCmsConfig.footerConfig, ...(serverCms.footerConfig || {}) },
+                  pagesContent: { ...initialCmsConfig.pagesContent, ...(serverCms.pagesContent || {}) }
+                };
+                setCmsConfig(merged);
+                try {
+                  localStorage.setItem('avora_cms_config', JSON.stringify(merged));
+                } catch (e) {}
+              } else if (isLocalCustom && (!serverCms || !isServerCustom)) {
+                // Client (e.g. Chrome) has a custom logo that was saved locally prior to server persistence!
+                // Automatically sync it to the server database so Edge and all devices get it immediately!
+                fetch('/api/cms', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ cmsConfig: localRaw })
+                }).catch(() => {});
+              }
             }
-          }
-        })
-        .catch(err => {
-          console.warn("Could not fetch CMS config from API on initial mount:", err);
-        });
+          })
+          .catch(err => {
+            console.warn("Could not fetch CMS config from API on initial mount:", err);
+          });
+      }
 
       setIsHydrated(true);
     }
@@ -1213,7 +1235,7 @@ export function AppProvider({ children }) {
       loadUserDataForUser(currentKey);
 
       // Hydrate from backend API if authenticated user
-      if (currentKey !== 'guest') {
+      if (currentKey !== 'guest' && !IS_STATIC_EXPORT) {
         fetch(`/api/user/library?user=${encodeURIComponent(currentKey)}`)
           .then(res => res.json())
           .then(resData => {
@@ -1258,7 +1280,7 @@ export function AppProvider({ children }) {
         localStorage.setItem(`avora_library_${key}`, JSON.stringify(library));
       } catch (e) {}
 
-      if (user && key !== 'guest') {
+      if (user && key !== 'guest' && !IS_STATIC_EXPORT) {
         fetch('/api/user/library', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1276,7 +1298,7 @@ export function AppProvider({ children }) {
         localStorage.setItem(`avora_reading_progress_${key}`, JSON.stringify(readingProgress));
       } catch (e) {}
 
-      if (user && key !== 'guest') {
+      if (user && key !== 'guest' && !IS_STATIC_EXPORT) {
         fetch('/api/user/library', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1294,7 +1316,7 @@ export function AppProvider({ children }) {
         localStorage.setItem(`avora_wishlist_${key}`, JSON.stringify(wishlist));
       } catch (e) {}
 
-      if (user && key !== 'guest') {
+      if (user && key !== 'guest' && !IS_STATIC_EXPORT) {
         fetch('/api/user/library', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1312,7 +1334,7 @@ export function AppProvider({ children }) {
         localStorage.setItem(`avora_reading_lists_${key}`, JSON.stringify(readingLists));
       } catch (e) {}
 
-      if (user && key !== 'guest') {
+      if (user && key !== 'guest' && !IS_STATIC_EXPORT) {
         fetch('/api/user/library', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1330,7 +1352,7 @@ export function AppProvider({ children }) {
         localStorage.setItem(`avora_reading_streak_${key}`, JSON.stringify(readingStreak));
       } catch (e) {}
 
-      if (user && key !== 'guest') {
+      if (user && key !== 'guest' && !IS_STATIC_EXPORT) {
         fetch('/api/user/library', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1379,6 +1401,7 @@ export function AppProvider({ children }) {
     }
     let isMounted = true;
     async function fetchDbNotifications() {
+      if (IS_STATIC_EXPORT) return;
       try {
         const userEmail = user.email;
         const res = await fetch(`/api/notifications?email=${encodeURIComponent(userEmail)}`);
@@ -1491,6 +1514,8 @@ export function AppProvider({ children }) {
     };
     setNotifications(prev => [newNotif, ...prev]);
 
+    if (IS_STATIC_EXPORT) return;
+
     try {
       const res = await fetch('/api/notifications', {
         method: 'POST',
@@ -1519,6 +1544,7 @@ export function AppProvider({ children }) {
 
   const markNotificationRead = async (id) => {
     setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n));
+    if (IS_STATIC_EXPORT) return;
     try {
       await fetch('/api/notifications', {
         method: 'PATCH',
@@ -1532,6 +1558,7 @@ export function AppProvider({ children }) {
 
   const markAllNotificationsRead = async () => {
     setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+    if (IS_STATIC_EXPORT) return;
     try {
       await fetch('/api/notifications', {
         method: 'PATCH',
@@ -2274,7 +2301,7 @@ export function AppProvider({ children }) {
     });
 
     // Asynchronously notify backend API
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && !IS_STATIC_EXPORT) {
       const targetStory = stories.find(s => s.id === storyId);
       if (targetStory?.slug) {
         fetch(`/api/stories/${targetStory.slug}/read`, {
@@ -2313,6 +2340,7 @@ export function AppProvider({ children }) {
     addAuditLog("Story Published", newStory.title);
 
     // 3. Persist to backend database via API route
+    if (IS_STATIC_EXPORT) return;
     try {
       const res = await fetch('/api/stories', {
         method: 'POST',
@@ -2363,6 +2391,7 @@ export function AppProvider({ children }) {
       return computeStoryRankings(updated);
     });
 
+    if (IS_STATIC_EXPORT) return;
     try {
       await fetch('/api/stories', {
         method: 'POST',
@@ -2423,21 +2452,23 @@ export function AppProvider({ children }) {
     if (updatedStoryToPersist) {
       addAuditLog("Chapter Published", `${updatedStoryToPersist.title} - Chapter ${chapterData.number || 'New'}`);
 
-      try {
-        const res = await fetch('/api/stories', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(updatedStoryToPersist)
-        });
-        const data = await res.json();
-        if (data?.success && data?.story) {
-          setStories(prev => {
-            const replaced = prev.map(s => (String(s.id) === String(updatedStoryToPersist.id) || s.slug === updatedStoryToPersist.slug) ? { ...s, ...data.story } : s);
-            return computeStoryRankings(replaced);
+      if (!IS_STATIC_EXPORT) {
+        try {
+          const res = await fetch('/api/stories', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(updatedStoryToPersist)
           });
+          const data = await res.json();
+          if (data?.success && data?.story) {
+            setStories(prev => {
+              const replaced = prev.map(s => (String(s.id) === String(updatedStoryToPersist.id) || s.slug === updatedStoryToPersist.slug) ? { ...s, ...data.story } : s);
+              return computeStoryRankings(replaced);
+            });
+          }
+        } catch (err) {
+          console.warn("Failed to persist updated story chapter to /api/stories:", err);
         }
-      } catch (err) {
-        console.warn("Failed to persist updated story chapter to /api/stories:", err);
       }
     }
 
@@ -2508,7 +2539,7 @@ export function AppProvider({ children }) {
 
     // Persist deletion to backend database via API route
     const identifier = target?.slug || storyId;
-    if (identifier) {
+    if (identifier && !IS_STATIC_EXPORT) {
       try {
         await fetch(`/api/stories/${encodeURIComponent(identifier)}?id=${encodeURIComponent(idStr)}`, {
           method: 'DELETE'
@@ -3048,15 +3079,17 @@ export function AppProvider({ children }) {
     addAuditLog('Bank Details Saved', `${formattedDetails.bankName} (••••${last4})`);
     
     // Asynchronously persist to backend database
-    fetch('/api/user/bank-details', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        bankDetails: formattedDetails,
-        userEmail: user?.email || null,
-        username: user?.username || null
-      })
-    }).catch(err => console.warn('Failed to sync bank details to API:', err));
+    if (!IS_STATIC_EXPORT) {
+      fetch('/api/user/bank-details', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          bankDetails: formattedDetails,
+          userEmail: user?.email || null,
+          username: user?.username || null
+        })
+      }).catch(err => console.warn('Failed to sync bank details to API:', err));
+    }
 
     sendNotification({
       title: "Bank Details Linked Successfully",
@@ -3095,14 +3128,16 @@ export function AppProvider({ children }) {
     addAuditLog('Bank Details Removed', user?.name || 'Author');
 
     // Asynchronously delete from backend database
-    fetch('/api/user/bank-details', {
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        userEmail: user?.email || null,
-        username: user?.username || null
-      })
-    }).catch(err => console.warn('Failed to remove bank details via API:', err));
+    if (!IS_STATIC_EXPORT) {
+      fetch('/api/user/bank-details', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userEmail: user?.email || null,
+          username: user?.username || null
+        })
+      }).catch(err => console.warn('Failed to remove bank details via API:', err));
+    }
   };
 
   // Auth Modal & OAuth methods
@@ -3231,7 +3266,14 @@ export function AppProvider({ children }) {
       return googleUser;
     }
     
-    // Attempt real NextAuth Google sign-in with seamless fallback
+    // Attempt real NextAuth Google sign-in with seamless fallback (bypass NextAuth on static export)
+    if (IS_STATIC_EXPORT) {
+      return loginWithGoogle({
+        email: "alex.rivers.google@gmail.com",
+        name: "Alex Rivers",
+        avatar: "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=200&q=80"
+      });
+    }
     try {
       await signIn('google', { callbackUrl: '/home' });
     } catch (e) {
@@ -3392,21 +3434,25 @@ export function AppProvider({ children }) {
     }
 
     if (!isAdmin && !isAgeVerified) {
-      fetch(`/api/user/age-verification?user=${encodeURIComponent(cleanEmail)}`)
-        .then(res => res.json())
-        .then(apiData => {
-          if (apiData?.success && apiData.verified && apiData.birthdate) {
-            const calculated = calculateAgeFromDob(apiData.birthdate);
-            const finalEnforced = (calculated !== null && calculated < 18) ? EXPERIENCE_MODES.KIDS : (apiData.experienceMode || EXPERIENCE_MODES.MATURE);
-            updateUserAgeAndDob(apiData.birthdate, calculated, finalEnforced);
-            setAgeVerificationModalOpen(false);
-          } else {
+      if (IS_STATIC_EXPORT) {
+        setAgeVerificationModalOpen(true);
+      } else {
+        fetch(`/api/user/age-verification?user=${encodeURIComponent(cleanEmail)}`)
+          .then(res => res.json())
+          .then(apiData => {
+            if (apiData?.success && apiData.verified && apiData.birthdate) {
+              const calculated = calculateAgeFromDob(apiData.birthdate);
+              const finalEnforced = (calculated !== null && calculated < 18) ? EXPERIENCE_MODES.KIDS : (apiData.experienceMode || EXPERIENCE_MODES.MATURE);
+              updateUserAgeAndDob(apiData.birthdate, calculated, finalEnforced);
+              setAgeVerificationModalOpen(false);
+            } else {
+              setAgeVerificationModalOpen(true);
+            }
+          })
+          .catch(() => {
             setAgeVerificationModalOpen(true);
-          }
-        })
-        .catch(() => {
-          setAgeVerificationModalOpen(true);
-        });
+          });
+      }
     } else {
       setAgeVerificationModalOpen(false);
     }
@@ -3519,7 +3565,9 @@ export function AppProvider({ children }) {
         console.error("Could not clear user session", e);
       }
     }
-    signOut({ redirect: false }).catch(() => {});
+    if (!IS_STATIC_EXPORT) {
+      signOut({ redirect: false }).catch(() => {});
+    }
     setHomeFeedViewMode('landing');
     setTimeout(() => {
       isSwitchingUserRef.current = false;
@@ -3565,11 +3613,13 @@ export function AppProvider({ children }) {
         }
 
         // Persist to backend database API so all browsers and all users receive it!
-        fetch('/api/cms', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ cmsConfig: next })
-        }).catch(err => console.warn('Could not persist CMS to server:', err));
+        if (!IS_STATIC_EXPORT) {
+          fetch('/api/cms', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cmsConfig: next })
+          }).catch(err => console.warn('Could not persist CMS to server:', err));
+        }
       }
       return next;
     });
@@ -3598,11 +3648,13 @@ export function AppProvider({ children }) {
           localStorage.setItem('avora_cms_config', JSON.stringify(next));
         } catch (e) {}
 
-        fetch('/api/cms', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ cmsConfig: next })
-        }).catch(() => {});
+        if (!IS_STATIC_EXPORT) {
+          fetch('/api/cms', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cmsConfig: next })
+          }).catch(() => {});
+        }
       }
       return next;
     });
@@ -3631,11 +3683,13 @@ export function AppProvider({ children }) {
           localStorage.setItem('avora_cms_config', JSON.stringify(next));
         } catch (e) {}
 
-        fetch('/api/cms', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ cmsConfig: next })
-        }).catch(() => {});
+        if (!IS_STATIC_EXPORT) {
+          fetch('/api/cms', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cmsConfig: next })
+          }).catch(() => {});
+        }
       }
       return next;
     });
@@ -3707,11 +3761,13 @@ export function AppProvider({ children }) {
         console.error("Could not reset CMS config in localStorage", e);
       }
 
-      fetch('/api/cms', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cmsConfig: initialCmsConfig })
-      }).catch(() => {});
+      if (!IS_STATIC_EXPORT) {
+        fetch('/api/cms', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cmsConfig: initialCmsConfig })
+        }).catch(() => {});
+      }
     }
     addAuditLog("CMS Reset", "Website content restored to defaults");
   };
@@ -4139,6 +4195,7 @@ export function AppProvider({ children }) {
       getUserStorageKey,
       ADMIN_EMAILS
     }}>
+      {!IS_STATIC_EXPORT && <NextAuthSessionBridge onSessionChange={setSessionState} />}
       {children}
     </AppContext.Provider>
   );

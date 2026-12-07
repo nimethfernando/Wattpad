@@ -2,6 +2,7 @@
 import { useState, useEffect, useId } from 'react';
 import { useApp } from '@/context/AppContext';
 import { calculateAgeFromDob, EXPERIENCE_MODES } from '@/lib/agePolicy';
+import { IS_STATIC_EXPORT } from '@/lib/staticMode';
 import { ShieldCheck, ShieldAlert, Sparkles, Lock, Check, Calendar, AlertCircle, X } from 'lucide-react';
 
 export default function AgeVerificationModal() {
@@ -76,20 +77,22 @@ export default function AgeVerificationModal() {
     const finalMode = isUnder18 ? EXPERIENCE_MODES.KIDS : selectedExperience;
 
     try {
-      const res = await fetch('/api/user/age-verification', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          birthdate: dob,
-          experienceMode: finalMode,
-          userEmail: user?.email,
-          username: user?.username
-        })
-      });
+      if (!IS_STATIC_EXPORT) {
+        const res = await fetch('/api/user/age-verification', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            birthdate: dob,
+            experienceMode: finalMode,
+            userEmail: user?.email,
+            username: user?.username
+          })
+        });
 
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to verify age');
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || 'Failed to verify age');
+        }
       }
 
       // Update AppContext user

@@ -1,0 +1,141 @@
+name: Deploy Static Frontend to Hostinger
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-hostinger-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    name: Build Static Frontend & Sync to Hostinger
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci || npm install --legacy-peer-deps
+
+      - name: Build Hostinger static bundle (./out)
+        env:
+          NEXT_PUBLIC_APP_NAME: ${{ vars.NEXT_PUBLIC_APP_NAME || 'Avora Library' }}
+          NEXT_PUBLIC_APP_URL: ${{ vars.NEXT_PUBLIC_APP_URL || 'https://www.avoralibrary.com' }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ secrets.DB_PORT }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+        run: npm run build:hostinger
+
+      - name: Check Hostinger FTP/SFTP deployment secrets
+        id: check_secrets
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_PROTOCOL: ${{ secrets.FTP_PROTOCOL }}
+          FTP_PORT: ${{ secrets.FTP_PORT }}
+          FTP_SERVER_DIR: ${{ secrets.FTP_SERVER_DIR }}
+        run: |
+          if [ -z "$FTP_SERVER" ] || [ -z "$FTP_USERNAME" ] || [ -z "$FTP_PASSWORD" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Hostinger FTP/SFTP secrets (FTP_SERVER, FTP_USERNAME, FTP_PASSWORD) are not configured yet. Skipping upload after verifying static export build."
+            cat <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+### ⏸️ Hostinger Upload Paused — Configure GitHub Secrets to Activate Live Sync
+
+The static export build (`./out/`) succeeded cleanly! Add these repository secrets under **Settings → Secrets and variables → Actions → New repository secret**:
+
+- `FTP_SERVER` — Hostinger FTP IP or hostname
+- `FTP_USERNAME` — Sub-FTP username from the account owner (e.g., `u123456789.deploy`)
+- `FTP_PASSWORD` — Sub-FTP password
+- `FTP_SERVER_DIR` *(optional)* — `/` if scoped directly to `public_html`, or `/public_html/` for main FTP accounts
+- `FTP_PROTOCOL` *(optional)* — `ftps` *(default)*, `ftp`, or `sftp`
+- `FTP_PORT` *(optional)* — `21` *(FTPS/FTP)* or `65002` *(SFTP)*
+
+Once added, click **Re-run all jobs** or **Run workflow**.
+EOF
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            PROTO="${FTP_PROTOCOL:-ftps}"
+            PORT_VAL="${FTP_PORT:-21}"
+            if [ "$PROTO" = "sftp" ] && [ -z "$FTP_PORT" ]; then
+              PORT_VAL="65002"
+            fi
+            DIR_VAL="${FTP_SERVER_DIR:-/}"
+            echo "protocol=$PROTO" >> "$GITHUB_OUTPUT"
+            echo "port=$PORT_VAL" >> "$GITHUB_OUTPUT"
+            echo "server_dir=$DIR_VAL" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy ./out/ to Hostinger via FTPS / FTP
+        if: steps.check_secrets.outputs.ready == 'true' && steps.check_secrets.outputs.protocol != 'sftp'
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ${{ steps.check_secrets.outputs.protocol }}
+          port: ${{ steps.check_secrets.outputs.port }}
+          local-dir: ./out/
+          server-dir: ${{ steps.check_secrets.outputs.server_dir }}
+          exclude: |
+            **/.git*
+            **/.git*/**
+            **/node_modules/**
+            .well-known/**
+            cgi-bin/**
+            api/_submissions/**
+            error_log
+
+      - name: Deploy ./out/ to Hostinger via SFTP (Port 65002)
+        if: steps.check_secrets.outputs.ready == 'true' && steps.check_secrets.outputs.protocol == 'sftp'
+        env:
+          SFTP_HOST: ${{ secrets.FTP_SERVER }}
+          SFTP_USER: ${{ secrets.FTP_USERNAME }}
+          SFTP_PASS: ${{ secrets.FTP_PASSWORD }}
+          SFTP_PORT: ${{ steps.check_secrets.outputs.port }}
+          SFTP_DIR: ${{ steps.check_secrets.outputs.server_dir }}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+          export LFTP_PASSWORD="$SFTP_PASS"
+          lftp --env-password -u "$SFTP_USER" -p "$SFTP_PORT" "sftp://$SFTP_HOST" <<'EOF'
+          set sftp:auto-confirm yes
+          set cmd:fail-exit yes
+          set net:timeout 30
+          set net:max-retries 3
+          mirror --reverse --delete --verbose --parallel=4 \
+            --exclude-glob ".well-known/" \
+            --exclude-glob ".well-known/**" \
+            --exclude-glob "cgi-bin/" \
+            --exclude-glob "cgi-bin/**" \
+            --exclude-glob "api/_submissions/" \
+            --exclude-glob "api/_submissions/**" \
+            --exclude-glob "error_log" \
+            ./out "$SFTP_DIR"
+          bye
+          EOF
+
+      - name: Deployment Summary
+        if: steps.check_secrets.outputs.ready == 'true'
+        run: |
+          {
+            echo "### 🚀 Deployed Avora Library Static Frontend to Hostinger"
+            echo ""
+            echo "- **Target Server:** \`${{ secrets.FTP_SERVER }}\`"
+            echo "- **Protocol:** \`${{ steps.check_secrets.outputs.protocol }}\`"
+            echo "- **Remote Directory:** \`${{ steps.check_secrets.outputs.server_dir }}\`"
+            echo "- **SSL / Submissions Preserved:** \`.well-known/\`, \`cgi-bin/\`, \`api/_submissions/\`"
+          } >> "$GITHUB_STEP_SUMMARY"

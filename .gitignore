@@ -77,6 +77,7 @@ web_modules/
 # Next.js build output
 .next
 out
+.hostinger-build-backup
 
 # Nuxt.js build / generate output
 .nuxt

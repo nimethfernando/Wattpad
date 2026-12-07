@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react';
 import { useApp } from '@/context/AppContext';
 import { loadRazorpayScript } from '@/lib/loadRazorpay';
+import { IS_STATIC_EXPORT } from '@/lib/staticMode';
 import { 
   X, 
   Heart, 
@@ -95,6 +96,10 @@ export default function PaymentModal() {
     setIsProcessing(true);
 
     try {
+      if (IS_STATIC_EXPORT) {
+        throw new Error('Live card checkout requires the Node/Vercel API runtime. On Hostinger static hosting, configure an external backend URL or run on Node.');
+      }
+
       // 1. Ensure Razorpay SDK script is loaded
       const isLoaded = await loadRazorpayScript();
       if (!isLoaded || !window.Razorpay) {

@@ -1,11 +1,44 @@
 'use client';
+import { useState } from 'react';
 import Link from 'next/link';
 import BrandLogo from '@/components/BrandLogo';
 import { useApp } from '@/context/AppContext';
-import { BookOpen, Globe, Heart, MessageCircle } from 'lucide-react';
+import { IS_STATIC_EXPORT } from '@/lib/staticMode';
+import { BookOpen, Globe, Heart, MessageCircle, Mail, CheckCircle } from 'lucide-react';
 
 export default function Footer() {
   const { lang, setLang, t, cmsConfig } = useApp();
+  const [newsletterEmail, setNewsletterEmail] = useState('');
+  const [newsletterStatus, setNewsletterStatus] = useState('idle'); // 'idle' | 'loading' | 'success' | 'error'
+  const [newsletterMsg, setNewsletterMsg] = useState('');
+
+  const handleNewsletterSubmit = async (e) => {
+    e.preventDefault();
+    const clean = newsletterEmail.trim();
+    if (!clean) return;
+    setNewsletterStatus('loading');
+    setNewsletterMsg('');
+    try {
+      const endpoint = IS_STATIC_EXPORT ? '/api/newsletter.php' : '/api/newsletter';
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: clean, source: 'footer' })
+      });
+      const data = await res.json();
+      if (data?.success) {
+        setNewsletterStatus('success');
+        setNewsletterMsg(data.message || 'Subscribed!');
+        setNewsletterEmail('');
+      } else {
+        setNewsletterStatus('error');
+        setNewsletterMsg(data?.error || 'Subscription failed.');
+      }
+    } catch {
+      setNewsletterStatus('error');
+      setNewsletterMsg('Network error. Please try again.');
+    }
+  };
 
   const socialLinks = cmsConfig?.socialLinks || {
     instagram: { enabled: true, url: "https://instagram.com/avoralibrary", label: "Instagram" },
@@ -111,6 +144,42 @@ export default function Footer() {
                 </select>
               </div>
             )}
+
+            {/* Compact Reader Digest Newsletter Form */}
+            <div className="pt-2 max-w-xs">
+              {newsletterStatus === 'success' ? (
+                <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                  <CheckCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{newsletterMsg}</span>
+                </div>
+              ) : (
+                <form onSubmit={handleNewsletterSubmit} className="space-y-1.5">
+                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1">
+                    <Mail className="w-3 h-3 text-brand-500" /> Weekly Story Digest
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="email"
+                      required
+                      value={newsletterEmail}
+                      onChange={(e) => setNewsletterEmail(e.target.value)}
+                      placeholder="reader@email.com"
+                      className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-white outline-none focus:ring-1 focus:ring-brand-500"
+                    />
+                    <button
+                      type="submit"
+                      disabled={newsletterStatus === 'loading'}
+                      className="px-3 py-1.5 rounded-lg bg-brand-500 hover:bg-brand-600 text-white font-bold text-[11px] shrink-0 cursor-pointer disabled:opacity-60"
+                    >
+                      {newsletterStatus === 'loading' ? '...' : 'Join'}
+                    </button>
+                  </div>
+                  {newsletterStatus === 'error' && newsletterMsg && (
+                    <p className="text-[10px] text-rose-500 font-semibold">{newsletterMsg}</p>
+                  )}
+                </form>
+              )}
+            </div>
           </div>
 
           {/* Col 1: Discovery */}

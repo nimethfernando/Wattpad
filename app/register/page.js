@@ -7,6 +7,7 @@ import Footer from '@/components/Footer';
 import BrandLogo from '@/components/BrandLogo';
 import { useApp } from '@/context/AppContext';
 import { calculateAgeFromDob, EXPERIENCE_MODES } from '@/lib/agePolicy';
+import { IS_STATIC_EXPORT } from '@/lib/staticMode';
 import { Mail, Lock, User, Calendar, AlertCircle, Sparkles, Check, ShieldCheck } from 'lucide-react';
 
 export default function RegisterPage() {
@@ -46,15 +47,17 @@ export default function RegisterPage() {
     const finalMode = isUnder18 ? EXPERIENCE_MODES.KIDS : experienceMode;
 
     try {
-      // Set server-level age verification cookies
-      await fetch('/api/user/age-verification', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          birthdate,
-          experienceMode: finalMode
-        })
-      });
+      // Set server-level age verification cookies when dynamic API routes exist
+      if (!IS_STATIC_EXPORT) {
+        await fetch('/api/user/age-verification', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            birthdate,
+            experienceMode: finalMode
+          })
+        });
+      }
 
       const registered = registerWithEmail({
         username,

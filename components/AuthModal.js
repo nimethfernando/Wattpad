@@ -5,6 +5,7 @@ import BrandLogo from '@/components/BrandLogo';
 import { useApp } from '@/context/AppContext';
 import { X, BookOpen, Lock, Mail, User, Calendar, CheckCircle2, AlertCircle, Sparkles, Check, ShieldCheck } from 'lucide-react';
 import { calculateAgeFromDob, EXPERIENCE_MODES } from '@/lib/agePolicy';
+import { IS_STATIC_EXPORT } from '@/lib/staticMode';
 
 export default function AuthModal() {
   const { 
@@ -84,14 +85,16 @@ export default function AuthModal() {
       const finalMode = isUnder18 ? EXPERIENCE_MODES.KIDS : experienceMode;
 
       try {
-        await fetch('/api/user/age-verification', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            birthdate,
-            experienceMode: finalMode
-          })
-        });
+        if (!IS_STATIC_EXPORT) {
+          await fetch('/api/user/age-verification', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              birthdate,
+              experienceMode: finalMode
+            })
+          });
+        }
 
         registerWithEmail({
           username,

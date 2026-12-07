@@ -34,6 +34,7 @@ import {
   X
 } from 'lucide-react';
 import { processImageFile } from '@/lib/imageUtils';
+import { IS_STATIC_EXPORT } from '@/lib/staticMode';
 
 const PROMPT_PRESETS = [
   {
@@ -182,6 +183,17 @@ export default function AiBookStudio({
   }, []);
 
   const loadAll = useCallback(async () => {
+    if (IS_STATIC_EXPORT) {
+      setConfig({
+        aiEnabled: false,
+        llmProvider: 'fallback',
+        imageProvider: 'svg_studio',
+        promptQueue: []
+      });
+      setProviders({ llm: 'fallback', image: 'svg_studio' });
+      setLoadingInit(false);
+      return;
+    }
     try {
       const [cfgRes, draftsRes] = await Promise.all([
         fetch('/api/ai-books/config', { cache: 'no-store' }),

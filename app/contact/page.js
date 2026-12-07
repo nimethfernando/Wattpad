@@ -5,6 +5,7 @@ import Footer from '@/components/Footer';
 import { DeletedPageGate, ManagedPageCustomSections } from '@/components/ManagedPageBanner';
 import { useApp } from '@/context/AppContext';
 import { Mail, CheckCircle } from 'lucide-react';
+import { IS_STATIC_EXPORT } from '@/lib/staticMode';
 
 export default function ContactPage() {
   const { t, cmsConfig } = useApp();
@@ -28,7 +29,8 @@ export default function ContactPage() {
     setLoading(true);
     setErrorMsg('');
     try {
-      const res = await fetch('/api/contact', {
+      const endpoint = IS_STATIC_EXPORT ? '/api/inquiries.php' : '/api/contact';
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

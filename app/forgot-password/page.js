@@ -5,6 +5,7 @@ import Header from '@/components/Header';
 import Footer from '@/components/Footer';
 import { useApp } from '@/context/AppContext';
 import { KeyRound, CheckCircle, ArrowLeft } from 'lucide-react';
+import { IS_STATIC_EXPORT } from '@/lib/staticMode';
 
 export default function ForgotPasswordPage() {
   const { t } = useApp();
@@ -18,7 +19,8 @@ export default function ForgotPasswordPage() {
     setLoading(true);
     setErrorMsg('');
     try {
-      const res = await fetch('/api/auth/forgot-password', {
+      const endpoint = IS_STATIC_EXPORT ? '/api/forgot-password.php' : '/api/auth/forgot-password';
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email })
