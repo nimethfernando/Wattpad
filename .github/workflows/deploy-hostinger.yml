@@ -53,20 +53,19 @@ jobs:
           if [ -z "$FTP_SERVER" ] || [ -z "$FTP_USERNAME" ] || [ -z "$FTP_PASSWORD" ]; then
             echo "ready=false" >> "$GITHUB_OUTPUT"
             echo "::warning::Hostinger FTP/SFTP secrets (FTP_SERVER, FTP_USERNAME, FTP_PASSWORD) are not configured yet. Skipping upload after verifying static export build."
-            cat <<'EOF' >> "$GITHUB_STEP_SUMMARY"
-### ⏸️ Hostinger Upload Paused — Configure GitHub Secrets to Activate Live Sync
-
-The static export build (`./out/`) succeeded cleanly! Add these repository secrets under **Settings → Secrets and variables → Actions → New repository secret**:
-
-- `FTP_SERVER` — Hostinger FTP IP or hostname
-- `FTP_USERNAME` — Sub-FTP username from the account owner (e.g., `u123456789.deploy`)
-- `FTP_PASSWORD` — Sub-FTP password
-- `FTP_SERVER_DIR` *(optional)* — `/` if scoped directly to `public_html`, or `/public_html/` for main FTP accounts
-- `FTP_PROTOCOL` *(optional)* — `ftps` *(default)*, `ftp`, or `sftp`
-- `FTP_PORT` *(optional)* — `21` *(FTPS/FTP)* or `65002` *(SFTP)*
-
-Once added, click **Re-run all jobs** or **Run workflow**.
-EOF
+            printf '%s\n' \
+              '### Hostinger Upload Paused - Add GitHub Secrets to Activate Live Sync' \
+              '' \
+              'The static export build (`./out/`) succeeded cleanly! Add these repository secrets under **Settings -> Secrets and variables -> Actions -> New repository secret**:' \
+              '' \
+              '- `FTP_SERVER` - Hostinger FTP IP or hostname' \
+              '- `FTP_USERNAME` - Sub-FTP username from the account owner (e.g., `u123456789.deploy`)' \
+              '- `FTP_PASSWORD` - Sub-FTP password' \
+              '- `FTP_SERVER_DIR` *(optional)* - `/` if scoped directly to `public_html`, or `/public_html/` for main FTP accounts' \
+              '- `FTP_PROTOCOL` *(optional)* - `ftps` *(default)*, `ftp`, or `sftp`' \
+              '- `FTP_PORT` *(optional)* - `21` *(FTPS/FTP)* or `65002` *(SFTP)*' \
+              '' \
+              'Once added, click **Re-run all jobs** or **Run workflow**.' >> "$GITHUB_STEP_SUMMARY"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
             PROTO="${FTP_PROTOCOL:-ftps}"
@@ -111,31 +110,25 @@ EOF
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq lftp
           export LFTP_PASSWORD="$SFTP_PASS"
-          lftp --env-password -u "$SFTP_USER" -p "$SFTP_PORT" "sftp://$SFTP_HOST" <<'EOF'
-          set sftp:auto-confirm yes
-          set cmd:fail-exit yes
-          set net:timeout 30
-          set net:max-retries 3
-          mirror --reverse --delete --verbose --parallel=4 \
-            --exclude-glob ".well-known/" \
-            --exclude-glob ".well-known/**" \
-            --exclude-glob "cgi-bin/" \
-            --exclude-glob "cgi-bin/**" \
-            --exclude-glob "api/_submissions/" \
-            --exclude-glob "api/_submissions/**" \
-            --exclude-glob "error_log" \
-            ./out "$SFTP_DIR"
-          bye
-          EOF
+          printf '%s\n' \
+            'set sftp:auto-confirm yes' \
+            'set cmd:fail-exit yes' \
+            'set net:timeout 30' \
+            'set net:max-retries 3' \
+            "mirror --reverse --delete --verbose --parallel=4 --exclude-glob '.well-known/' --exclude-glob '.well-known/**' --exclude-glob 'cgi-bin/' --exclude-glob 'cgi-bin/**' --exclude-glob 'api/_submissions/' --exclude-glob 'api/_submissions/**' --exclude-glob 'error_log' ./out \"$SFTP_DIR\"" \
+            'bye' | lftp --env-password -u "$SFTP_USER" -p "$SFTP_PORT" "sftp://$SFTP_HOST"
 
       - name: Deployment Summary
         if: steps.check_secrets.outputs.ready == 'true'
+        env:
+          DEPLOY_HOST: ${{ secrets.FTP_SERVER }}
+          DEPLOY_PROTO: ${{ steps.check_secrets.outputs.protocol }}
+          DEPLOY_DIR: ${{ steps.check_secrets.outputs.server_dir }}
         run: |
-          {
-            echo "### 🚀 Deployed Avora Library Static Frontend to Hostinger"
-            echo ""
-            echo "- **Target Server:** \`${{ secrets.FTP_SERVER }}\`"
-            echo "- **Protocol:** \`${{ steps.check_secrets.outputs.protocol }}\`"
-            echo "- **Remote Directory:** \`${{ steps.check_secrets.outputs.server_dir }}\`"
-            echo "- **SSL / Submissions Preserved:** \`.well-known/\`, \`cgi-bin/\`, \`api/_submissions/\`"
-          } >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' \
+            '### Deployed Avora Library Static Frontend to Hostinger' \
+            '' \
+            "- **Target Server:** \`${DEPLOY_HOST}\`" \
+            "- **Protocol:** \`${DEPLOY_PROTO}\`" \
+            "- **Remote Directory:** \`${DEPLOY_DIR}\`" \
+            '- **SSL / Submissions Preserved:** `.well-known/`, `cgi-bin/`, `api/_submissions/`' >> "$GITHUB_STEP_SUMMARY"
