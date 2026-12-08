@@ -2,7 +2,7 @@ import { getMergedInitialStories } from '@/lib/staticData';
 import { initialBlogPosts } from '@/lib/data';
 
 export default async function sitemap() {
-  const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://www.avoralibrary.com').replace(/\/$/, '');
+  const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://avoralibrary.com').replace(/\/$/, '');
 
   const staticRoutes = [
     '',

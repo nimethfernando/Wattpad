@@ -4,4 +4,4 @@ Allow: /
 Disallow: /admin/
 Disallow: /api/
 
-Sitemap: https://www.avoralibrary.com/sitemap.xml
+Sitemap: https://avoralibrary.com/sitemap.xml

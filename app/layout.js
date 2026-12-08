@@ -19,17 +19,17 @@ export const viewport = {
 };
 
 export const metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || 'https://www.avoralibrary.com'),
+  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || 'https://avoralibrary.com'),
   title: 'Avora Library - Serialized Stories & Community Reading',
   description: 'Read and publish serialized fiction, interact with paragraph-level comments, and join passionate fandoms on mobile or desktop.',
   manifest: '/manifest.json',
   alternates: {
-    canonical: 'https://www.avoralibrary.com',
+    canonical: 'https://avoralibrary.com',
   },
   openGraph: {
     title: 'Avora Library - Serialized Stories & Community Reading',
     description: 'Read and publish serialized fiction, interact with paragraph-level comments, and join passionate fandoms on mobile or desktop.',
-    url: 'https://www.avoralibrary.com',
+    url: 'https://avoralibrary.com',
     siteName: 'Avora Library',
     type: 'website',
   },
@@ -59,7 +59,7 @@ export default function RootLayout({ children }) {
           dangerouslySetInnerHTML={{
             __html: `
               if (typeof window !== 'undefined' && (window.location.hostname.indexOf('wattpad-sigma.vercel.app') !== -1 || window.location.hostname.indexOf('avoralibrary.vercel.app') !== -1)) {
-                window.location.replace('https://www.avoralibrary.com' + window.location.pathname + window.location.search + window.location.hash);
+                window.location.replace('https://avoralibrary.com' + window.location.pathname + window.location.search + window.location.hash);
               }
             `,
           }}

@@ -17,16 +17,17 @@ ErrorDocument 404 /404.html
   RewriteCond %{REQUEST_URI} ^/cgi-bin/ [NC]
   RewriteRule ^ - [L]
 
-  # 2. Force HTTPS (skip localhost / preview if already TLS terminated)
+  # 2. Canonical domain redirect (www or legacy Vercel hostnames -> https://avoralibrary.com)
+  #    Hostinger Let's Encrypt certificate SAN covers avoralibrary.com
+  RewriteCond %{HTTP_HOST} ^www\.avoralibrary\.com$ [NC,OR]
+  RewriteCond %{HTTP_HOST} ^wattpad-sigma\.vercel\.app$ [NC,OR]
+  RewriteCond %{HTTP_HOST} ^avoralibrary\.vercel\.app$ [NC]
+  RewriteRule ^(.*)$ https://avoralibrary.com/$1 [R=301,L]
+
+  # 3. Force HTTPS (skip localhost / preview if already TLS terminated)
   RewriteCond %{HTTPS} !=on
   RewriteCond %{HTTP:X-Forwarded-Proto} !https [NC]
   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
-
-  # 3. Canonical domain redirect (apex or legacy Vercel hostnames -> www.avoralibrary.com)
-  RewriteCond %{HTTP_HOST} ^avoralibrary\.com$ [NC,OR]
-  RewriteCond %{HTTP_HOST} ^wattpad-sigma\.vercel\.app$ [NC,OR]
-  RewriteCond %{HTTP_HOST} ^avoralibrary\.vercel\.app$ [NC]
-  RewriteRule ^(.*)$ https://www.avoralibrary.com/$1 [R=301,L]
 
   # 4. Serve existing static files, directories, PHP endpoints, PDFs & assets directly
   RewriteCond %{REQUEST_FILENAME} -f [OR]
