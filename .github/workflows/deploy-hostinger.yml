@@ -68,12 +68,24 @@ jobs:
               'Once added, click **Re-run all jobs** or **Run workflow**.' >> "$GITHUB_STEP_SUMMARY"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
+            CLEAN_SERVER=$(printf '%s' "$FTP_SERVER" | tr -d '[:space:]' | sed -E 's#^(ftps?|sftp)://##I; s#/.*$##')
             PROTO="${FTP_PROTOCOL:-ftps}"
             PORT_VAL="${FTP_PORT:-21}"
             if [ "$PROTO" = "sftp" ] && [ -z "$FTP_PORT" ]; then
               PORT_VAL="65002"
             fi
-            DIR_VAL="${FTP_SERVER_DIR:-/}"
+            RAW_DIR=$(printf '%s' "${FTP_SERVER_DIR:-/}" | sed -E 's/^[[:space:]]+|[[:space:]]+$//g')
+            if [ -z "$RAW_DIR" ] || [ "$RAW_DIR" = "/" ] || [ "$RAW_DIR" = "./" ]; then
+              DIR_VAL="/"
+            else
+              STRIPPED=$(printf '%s' "$RAW_DIR" | sed -E 's#^\./+##; s#^/+##; s#/+$##')
+              if [ -z "$STRIPPED" ]; then
+                DIR_VAL="/"
+              else
+                DIR_VAL="/${STRIPPED}/"
+              fi
+            fi
+            echo "server=$CLEAN_SERVER" >> "$GITHUB_OUTPUT"
             echo "protocol=$PROTO" >> "$GITHUB_OUTPUT"
             echo "port=$PORT_VAL" >> "$GITHUB_OUTPUT"
             echo "server_dir=$DIR_VAL" >> "$GITHUB_OUTPUT"
@@ -83,11 +95,12 @@ jobs:
         if: steps.check_secrets.outputs.ready == 'true' && steps.check_secrets.outputs.protocol != 'sftp'
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
-          server: ${{ secrets.FTP_SERVER }}
+          server: ${{ steps.check_secrets.outputs.server }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
           protocol: ${{ steps.check_secrets.outputs.protocol }}
           port: ${{ steps.check_secrets.outputs.port }}
+          timeout: 60000
           local-dir: ./out/
           server-dir: ${{ steps.check_secrets.outputs.server_dir }}
           exclude: |
@@ -102,7 +115,7 @@ jobs:
       - name: Deploy ./out/ to Hostinger via SFTP (Port 65002)
         if: steps.check_secrets.outputs.ready == 'true' && steps.check_secrets.outputs.protocol == 'sftp'
         env:
-          SFTP_HOST: ${{ secrets.FTP_SERVER }}
+          SFTP_HOST: ${{ steps.check_secrets.outputs.server }}
           SFTP_USER: ${{ secrets.FTP_USERNAME }}
           SFTP_PASS: ${{ secrets.FTP_PASSWORD }}
           SFTP_PORT: ${{ steps.check_secrets.outputs.port }}
